@@ -1,4 +1,4 @@
-# JanSetu · Shivajinagar, Pune
+# JanSetu ·
 
 [![API and container checks](https://github.com/Abhirampatil/JanSetu/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/Abhirampatil/JanSetu/actions/workflows/check.yml)
 
