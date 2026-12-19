@@ -1,6 +1,7 @@
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
-import os
+
 from fastapi import (
     Depends,
     FastAPI,
@@ -8,14 +9,16 @@ from fastapi import (
     HTTPException,
     Query,
     Response,
-    Path as Param,
 )
+from fastapi import Path as Param
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPBearer
-from . import service as svc, repository as repo
+from fastapi.staticfiles import StaticFiles
+
+from . import repository as repo
+from . import service as svc
 from .seed import seed
 
 

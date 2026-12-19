@@ -1,5 +1,6 @@
 from pathlib import Path
 from random import Random
+
 from .repository import connect
 
 wards = [

@@ -1,7 +1,11 @@
-import unittest, tempfile, os
-from unittest.mock import patch
+import os
+import tempfile
+import unittest
 from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
+
 from fastapi.testclient import TestClient
+
 from .main import app, seed, svc
 
 
@@ -97,3 +101,45 @@ class Api(unittest.TestCase):
         a = self.c.get("/api/analytics", headers=self.h).json()
         self.assertEqual(a["pending"] + a["resolved"], 185)
         self.assertEqual(sum(a["issues"].values()), 185)
+
+    def test_private_mode(self):
+        import secrets
+
+        password = secrets.token_urlsafe()
+        with (
+            patch.object(svc, "DEMO", False),
+            patch.dict(os.environ, COORDINATOR_PASSWORD=password),
+        ):
+            self.assertEqual(
+                self.c.post("/api/login", json={"username": "field"}).status_code, 401
+            )
+            self.assertEqual(
+                self.c.post(
+                    "/api/login", json={"username": "field", "password": password}
+                ).status_code,
+                200,
+            )
+
+    def test_missing_key_and_read_only_create(self):
+        self.assertEqual(
+            self.c.post(
+                self.url, json=self.data, headers=self.auth("field")
+            ).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.c.post(
+                self.url, json=self.data, headers={**self.h, **self.auth("office")}
+            ).status_code,
+            403,
+        )
+
+    def test_ward_metrics(self):
+        report = self.c.get("/api/analytics?ward=3", headers=self.h).json()
+        self.assertEqual(report["pending"], 15)
+        self.assertEqual(report["outreach"], 55.6)
+        self.assertAlmostEqual(sum(report["sentiment"].values()), 100, delta=0.2)
+        self.assertEqual(
+            self.c.get(self.url + "?q=%27%20OR%201=1", headers=self.h).json()["total"],
+            0,
+        )
