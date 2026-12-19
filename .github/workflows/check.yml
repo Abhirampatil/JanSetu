@@ -1,0 +1,16 @@
+name: API and container
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up -d --build --wait --wait-timeout 120
+      - run: docker compose exec -T app python -m unittest -v backend.test_api
+      - run: |
+          curl -fsS http://localhost:8080/ | grep main.js
+          curl -fsS http://localhost:8080/api/health
+      - if: always()
+        run: docker compose logs && docker compose down

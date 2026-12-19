@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: jansetu-shivajinagar
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: DEMO_MODE
+        value: "true"
+      - key: JWT_SECRET
+        generateValue: true
