@@ -9,8 +9,9 @@ import {
   Plus,
   LogOut,
 } from "lucide-react";
-import { api, Context, useData, Wait } from "./core";
-import Dashboard from "./Dashboard";
+import { api, setCsrf, Context, useData, Wait } from "./core";
+import * as vault from "./drafts";
+import Dashboard, { Skyline } from "./Dashboard";
 import Tracker, { Add } from "./Tracker";
 import "./style.css";
 const logo = (
@@ -19,7 +20,7 @@ const logo = (
     JanSetu
   </div>
 );
-function Workspace({ session, demo, logout, refresh }) {
+function Workspace({ session, logout, busy, errorText }) {
   const [tab, set] = useState("Overview"),
     [initialWard, ward] = useState(""),
     [show, open] = useState(false),
@@ -39,7 +40,6 @@ function Workspace({ session, demo, logout, refresh }) {
         ...parent,
         profile,
         write,
-        demo,
         go,
         initialWard,
         setWard: ward,
@@ -66,7 +66,12 @@ function Workspace({ session, demo, logout, refresh }) {
           </nav>
           <div className="account">
             <span>{session.role}</span>
-            <button aria-label="Sign out" title="Sign out" onClick={logout}>
+            <button
+              aria-label="Sign out"
+              title="Sign out"
+              disabled={busy}
+              onClick={logout}
+            >
               <LogOut />
             </button>
           </div>
@@ -76,9 +81,7 @@ function Workspace({ session, demo, logout, refresh }) {
         <div className="row intro">
           <span>
             <i className="Positive" />
-            {demo
-              ? "Demo workspace · Synthetic data"
-              : "Constituency operations"}
+            Assessment workspace · Synthetic data
           </span>
           {write && (
             <button
@@ -91,6 +94,7 @@ function Workspace({ session, demo, logout, refresh }) {
             </button>
           )}
         </div>
+        {errorText && <p role="alert">{errorText}</p>}
         {!profile ? (
           <Wait error={error} />
         ) : tab === "Grievances" ? (
@@ -103,102 +107,158 @@ function Workspace({ session, demo, logout, refresh }) {
     </Context.Provider>
   );
 }
+vault.removeLegacy();
+const tabs =
+  typeof BroadcastChannel !== "undefined"
+    ? new BroadcastChannel("jansetu-auth")
+    : null;
+
 function App() {
-  const [session, set] = useState(() =>
-    JSON.parse(sessionStorage.getItem("session") || "null"),
-  );
-  const [demo, mode] = useState(null),
+  const [session, set] = useState(null);
+  const [ready, setReady] = useState(false),
     [err, error] = useState(""),
     [busy, loading] = useState(false),
     [revision, bump] = useState(0);
   const refresh = () => bump((n) => n + 1);
-  function logout() {
-    sessionStorage.removeItem("session");
+
+  function clear(message = "") {
+    setCsrf("");
+    vault.lock();
     set(null);
+    error(message);
   }
-  async function login(username, password = "") {
+
+  async function accept({ username, role, csrf, draftKey, expires }) {
+    await vault.unlock(draftKey);
+    setCsrf(csrf);
+    set({ username, role, expires });
+    error("");
+  }
+
+  async function start() {
+    error("");
+    try {
+      await accept(await api("session"));
+    } catch (e) {
+      if (e.status === 401) clear();
+      else error(e.message);
+    } finally {
+      setReady(true);
+    }
+  }
+
+  async function login(e) {
+    e.preventDefault();
+    if (busy) return;
+    const { user, password } = e.currentTarget.elements;
+    const body = JSON.stringify({
+      username: user.value,
+      password: password.value,
+    });
     loading(true);
     error("");
     try {
-      const s = await api("login", {
-        method: "POST",
-        body: JSON.stringify({ username, password }),
-      });
-      sessionStorage.setItem("session", JSON.stringify(s));
-      set(s);
+      const s = await api("login", { method: "POST", body });
+      vault.lock();
+      await accept(s);
+      tabs?.postMessage("changed");
     } catch (e) {
       error(e.message);
+      password.value = "";
     } finally {
       loading(false);
     }
   }
-  async function start() {
+
+  async function logout() {
+    loading(true);
     try {
-      const h = await api("health");
-      mode(h.demo);
-      if (h.demo && !session) login("field");
+      await api("logout", { method: "POST", body: "{}" });
+      clear();
+      tabs?.postMessage("changed");
     } catch (e) {
-      error(e.message);
+      if (e.status !== 401)
+        error("Sign-out failed. Please retry. " + e.message);
+    } finally {
+      loading(false);
     }
   }
+
   useEffect(() => {
     start();
-    function expire() {
-      logout();
-      error("Session expired. Sign in to resume.");
-    }
+    const expire = () => clear("Your session ended. Sign in again.");
+    const changed = () => window.location.reload();
+    const restore = (event) => {
+      if (event.persisted) changed();
+    };
     window.addEventListener("expired", expire);
-    return () => window.removeEventListener("expired", expire);
+    window.addEventListener("pageshow", restore);
+    tabs?.addEventListener("message", changed);
+    return () => {
+      window.removeEventListener("expired", expire);
+      window.removeEventListener("pageshow", restore);
+      tabs?.removeEventListener("message", changed);
+    };
   }, []);
-  return session && demo !== null ? (
+  useEffect(() => {
+    if (!session) return;
+    const timer = setTimeout(
+      () => clear("Your session ended. Sign in again."),
+      Math.max(0, session.expires * 1000 - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [session]);
+
+  return session ? (
     <Context.Provider value={{ revision, refresh }}>
-      <Workspace {...{ session, demo, logout, refresh }} />
+      <Workspace {...{ session, logout, busy }} errorText={err} />
     </Context.Provider>
   ) : (
-    <article className="login">
-      {logo}
-      <h2>Shivajinagar · Pune</h2>
-      {demo === null ? (
-        err ? (
-          <button onClick={start}>Retry</button>
-        ) : (
-          "Connecting…"
-        )
-      ) : demo ? (
-        <>
-          <button
-            disabled={busy}
-            className="primary"
-            onClick={() => login("field")}
-          >
-            Coordinator demo
-          </button>
-          <button disabled={busy} onClick={() => login("office")}>
-            Viewer demo
-          </button>
-        </>
-      ) : (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            login(e.target.user.value, e.target.password.value);
-          }}
-        >
-          <select name="user">
-            <option value="field">Coordinator</option>
-            <option value="office">Viewer</option>
-          </select>
-          <input
-            type="password"
-            required
-            placeholder="Password"
-            name="password"
-          />
-          <button>Sign in</button>
-        </form>
-      )}
-      {err && <p role="alert">{err}</p>}
-    </article>
+    <main className="auth-page">
+      <article className="login">
+        <div className="auth-banner">
+          {logo}
+          <p>Shivajinagar · Pune</p>
+          <Skyline />
+        </div>
+        <div className="auth-body">
+          <h1>Sign in</h1>
+          <p>Constituency operations</p>
+          {!ready ? (
+            <p role="status">Connecting…</p>
+          ) : (
+            <form onSubmit={login}>
+              <label htmlFor="user">Account</label>
+              <select
+                id="user"
+                name="user"
+                autoComplete="username"
+                disabled={busy}
+              >
+                <option value="field">Coordinator</option>
+                <option value="office">Viewer</option>
+              </select>
+              <label htmlFor="password">Password</label>
+              <input
+                id="password"
+                type="password"
+                name="password"
+                maxLength="256"
+                required
+                placeholder="Enter your password"
+                autoComplete="current-password"
+                disabled={busy}
+              />
+              {err && <p role="alert">{err}</p>}
+              <button className="primary" disabled={busy}>
+                {busy ? "Signing in…" : "Sign in"}
+              </button>
+            </form>
+          )}
+          <small>Assessment workspace · Use fictional details only</small>
+        </div>
+      </article>
+    </main>
   );
 }
 // Load the local typeface before measuring the initial responsive layout.

@@ -8,6 +8,7 @@ import {
   RotateCcw,
   Save,
 } from "lucide-react";
+import * as vault from "./drafts";
 import { api, useApp, useData, Wait, Ward, date } from "./core";
 
 export function Dialog({ title, close, children }) {
@@ -43,29 +44,41 @@ const blank = {
   sentiment: "",
   notes: "",
 };
-const store = "jansetu.field.draft.v1";
-function recover() {
-  try {
-    return JSON.parse(localStorage.getItem(store)) || null;
-  } catch {
-    return null;
-  }
-}
 function uuid() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
     b.toString(16).padStart(2, "0"),
   ).join("");
 }
 export function Add({ close }) {
-  const { go, refresh, initialWard, demo } = useApp();
-  const [saved] = useState(recover);
-  const [draft, set] = useState(
-    () => saved || { ...blank, ward_id: initialWard, key: uuid() },
-  );
+  const { go, refresh, initialWard } = useApp();
+  const [saved, restored] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const latest = useRef(0);
+  const [draft, set] = useState(() => ({
+    ...blank,
+    ward_id: initialWard,
+    key: uuid(),
+  }));
   const [busy, loading] = useState(false),
     [err, error] = useState(""),
     [receipt, done] = useState(null),
     [safe, safeSet] = useState(true);
+  useEffect(() => {
+    let active = true;
+    vault.recover().then(({ draft, safe }) => {
+      if (!active) return;
+      if (draft) {
+        set(draft);
+        restored(true);
+      }
+      safeSet(safe);
+      setReady(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   function edit(k, v) {
     const d = {
       ...draft,
@@ -75,13 +88,14 @@ export function Add({ close }) {
     };
     persist(d);
   }
-  function persist(d) {
+  async function persist(d) {
+    const seq = ++latest.current;
     set(d);
-    try {
-      localStorage.setItem(store, JSON.stringify(d));
-      safeSet(true);
-    } catch {
-      safeSet(false);
+    setSaving(true);
+    const ok = await vault.save(d);
+    if (latest.current === seq) {
+      safeSet(ok);
+      setSaving(false);
     }
   }
   const props = (k) => ({
@@ -91,10 +105,10 @@ export function Add({ close }) {
   });
   async function submit(e) {
     e.preventDefault();
-    if (busy) return;
+    if (busy || !ready) return;
     loading(true);
     error("");
-    if (!receipt) persist({ ...draft, sent: true });
+    if (!receipt) await persist({ ...draft, sent: true });
     const { key, sent, ...data } = draft;
     try {
       const item = await api("grievances", {
@@ -103,9 +117,7 @@ export function Add({ close }) {
         body: JSON.stringify({ ...data, ward_id: Number(data.ward_id) }),
       });
       done({ id: item.id, replayed: !!receipt && receipt.id === item.id });
-      try {
-        if (recover()?.key === key) localStorage.removeItem(store);
-      } catch {}
+      vault.discard();
       refresh();
     } catch (e) {
       error(e.message);
@@ -114,9 +126,7 @@ export function Add({ close }) {
     }
   }
   function discard() {
-    try {
-      localStorage.removeItem(store);
-    } catch {}
+    vault.discard();
     close();
   }
   return (
@@ -136,12 +146,10 @@ export function Add({ close }) {
               : "Saved. You can repeat this request to verify retry protection."}
           </p>
           <div className="tools">
-            {demo && (
-              <button disabled={busy} onClick={submit}>
-                <RotateCcw />
-                Replay request
-              </button>
-            )}
+            <button disabled={busy} onClick={submit}>
+              <RotateCcw />
+              Replay request
+            </button>
             <button
               className="primary"
               onClick={() => {
@@ -154,17 +162,22 @@ export function Add({ close }) {
           </div>
         </div>
       ) : (
-        <form onSubmit={submit}>
+        <form onSubmit={submit} autoComplete="off">
           <p className="hint">
             <Save />
-            {!safe
-              ? "Storage unavailable"
-              : saved
-                ? "Draft restored on this device"
-                : "Draft saves on this device"}{" "}
-            · {demo ? "Use fictional details only" : "Clear after use"}
+            <span role="status">
+              {!ready
+                ? "Checking draft…"
+                : saving
+                  ? "Encrypting…"
+                  : !safe
+                    ? "Draft recovery unavailable. Keep this form open."
+                    : saved
+                      ? "Draft restored · Clears at sign-out or session expiry"
+                      : "Encrypted draft · Clears at sign-out or session expiry"}
+            </span>
           </p>
-          <fieldset disabled={busy}>
+          <fieldset disabled={busy || !ready}>
             <label>
               Citizen name
               <input
@@ -233,7 +246,7 @@ export function Add({ close }) {
             <button type="button" disabled={busy} onClick={discard}>
               Discard draft
             </button>
-            <button disabled={busy} className="primary">
+            <button disabled={busy || !ready} className="primary">
               {busy ? "Saving…" : "Save grievance"}
             </button>
           </div>
@@ -248,12 +261,12 @@ function History({ row, close }) {
   return (
     <Dialog title={"Case #" + row.id} close={close}>
       <h3>
-        {row.citizen} · {row.mobile}
+        {row.citizen} · •••• {row.mobile.slice(-4)}
       </h3>
       <small>
         {row.ward} · {row.category} · {row.sentiment}
       </small>
-      <p className="notes">{row.notes}</p>
+      {row.notes && <p className="notes">{row.notes}</p>}
       <h3>Activity · IST</h3>
       {data ? (
         data.map((item, i) => (

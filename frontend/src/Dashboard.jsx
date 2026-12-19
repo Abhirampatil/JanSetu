@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { useApp, useData, Wait, Ward, num } from "./core";
 
-function Skyline() {
+export function Skyline() {
   return (
     <svg aria-hidden="true" className="sky" viewBox="0 0 530 170">
       <circle cx="350" cy="108" r="94" fill="#ffc77c" />

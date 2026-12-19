@@ -1,22 +1,43 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 export const Context = createContext();
 export const useApp = () => useContext(Context);
+let csrf = "";
+export function setCsrf(value) {
+  csrf = value;
+}
+
 export async function api(path, options = {}) {
-  const token = JSON.parse(sessionStorage.getItem("session") || "null")?.token;
   const r = await fetch("/api/" + path, {
     ...options,
+    credentials: "same-origin",
+    mode: "same-origin",
+    redirect: "error",
+    cache: "no-store",
     headers: {
-      ...(token ? { Authorization: "Bearer " + token } : {}),
-      ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...(options.body
+        ? {
+            "Content-Type": "application/json",
+            "X-JanSetu": "1",
+            ...(csrf ? { "X-CSRF-Token": csrf } : {}),
+          }
+        : {}),
       ...options.headers,
     },
   });
-  if (r.status === 401 && token) window.dispatchEvent(new Event("expired"));
-  const result = await r.json();
-  if (!r.ok)
-    throw Object.assign(new Error(result.detail || "Please try again"), {
-      status: r.status,
-    });
+  if (r.status === 401 && path !== "login" && path !== "session")
+    window.dispatchEvent(new Event("expired"));
+  const result = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const wait = r.status === 429 ? r.headers.get("Retry-After") : "";
+    throw Object.assign(
+      new Error(
+        wait
+          ? "Too many requests. Try again in " + wait + " seconds."
+          : result.detail || "Please try again",
+      ),
+      { status: r.status },
+    );
+  }
   return result;
 }
 export function useData(path, delay = 0) {
