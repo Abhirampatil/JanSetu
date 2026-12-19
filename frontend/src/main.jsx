@@ -14,6 +14,36 @@ import * as vault from "./drafts";
 import Dashboard, { Skyline } from "./Dashboard";
 import Tracker, { Add } from "./Tracker";
 import "./style.css";
+function ThemeToggle() {
+  const [dark, setDark] = useState(() => {
+    try {
+      return localStorage.getItem("theme") === "dark";
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+
+    try {
+      localStorage.setItem("theme", dark ? "dark" : "light");
+    } catch {
+      // The toggle still works if browser storage is unavailable.
+    }
+  }, [dark]);
+
+  return (
+    <button
+      type="button"
+      className="theme-toggle"
+      onClick={() => setDark((current) => !current)}
+      aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
+    >
+      {dark ? "☀️ Light" : "🌙 Dark"}
+    </button>
+  );
+}
 const logo = (
   <div className="brand">
     <Layers />
@@ -65,6 +95,7 @@ function Workspace({ session, logout, busy, errorText }) {
             ))}
           </nav>
           <div className="account">
+            <ThemeToggle />
             <span>{session.role}</span>
             <button
               aria-label="Sign out"

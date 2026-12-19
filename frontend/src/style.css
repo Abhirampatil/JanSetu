@@ -786,3 +786,95 @@ fieldset select {
   outline: 3px solid #8a80ef;
   outline-offset: 2px;
 }
+/* Dark mode */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  color: #e7e9f3;
+  background: #101321;
+  --accent: #aaa2ff;
+  --line: #34394c;
+  --muted: #aab2c7;
+}
+
+[data-theme="dark"] body {
+  background: #101321;
+  color: #e7e9f3;
+}
+
+[data-theme="dark"] header,
+[data-theme="dark"] article,
+[data-theme="dark"] dialog {
+  background: #1b2031;
+  color: #e7e9f3;
+  border-color: #34394c;
+}
+
+[data-theme="dark"] input,
+[data-theme="dark"] textarea,
+[data-theme="dark"] select,
+[data-theme="dark"] button {
+  background: #252b3e;
+  color: #e7e9f3;
+  border-color: #41485f;
+}
+
+[data-theme="dark"] button:hover,
+[data-theme="dark"] .click:hover {
+  background: #343b55;
+  color: #fff;
+}
+
+[data-theme="dark"] .plain,
+[data-theme="dark"] nav button,
+[data-theme="dark"] .account button {
+  background: transparent;
+}
+
+[data-theme="dark"] .primary {
+  background: #6559d8;
+  color: #fff;
+}
+
+[data-theme="dark"] .primary:hover {
+  background: #786deb;
+}
+
+[data-theme="dark"] .cards article,
+[data-theme="dark"] .cards strong {
+  color: #e7e9f3;
+}
+
+[data-theme="dark"] th {
+  background: #252b3e;
+  color: #c1c8d9;
+}
+
+[data-theme="dark"] td,
+[data-theme="dark"] th {
+  border-color: #34394c;
+}
+
+[data-theme="dark"] .track {
+  background: #34394c;
+}
+
+[data-theme="dark"] .ring {
+  background: conic-gradient(#149a7c var(--rate), #34394c 0);
+}
+
+[data-theme="dark"] .ring::before {
+  background: #1b2031;
+}
+
+[data-theme="dark"] .auth-page {
+  background: #101321;
+}
+
+[data-theme="dark"] [role="alert"] {
+  background: #482a2d;
+  color: #ffb9aa;
+}
+
+.theme-toggle {
+  white-space: nowrap;
+}
