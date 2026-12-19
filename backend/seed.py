@@ -27,11 +27,15 @@ def seed():
     with connect() as db:
         db.executescript(Path(__file__).with_name("schema.sql").read_text())
         db.execute("BEGIN IMMEDIATE")
+        if "password_hash" not in {
+            r["name"] for r in db.execute("PRAGMA table_info(users)")
+        }:
+            db.execute("ALTER TABLE users ADD COLUMN password_hash TEXT")
         db.execute(
             "INSERT OR IGNORE INTO profile VALUES(1,'Siddharth Shirole','Shivajinagar','Pune')"
         )
         db.executemany(
-            "INSERT OR IGNORE INTO users VALUES(?,?,?)",
+            "INSERT OR IGNORE INTO users(id, username, role) VALUES(?,?,?)",
             [(1, "field", "Coordinator"), (2, "office", "Viewer")],
         )
         rng = Random(42)
@@ -52,10 +56,23 @@ def seed():
             )
             citizen = (
                 rng.choice(
-                    "Asha Rohan Meera Arjun Tara Ishaan Anaya Om Kiran Neha".split()
+                    [
+                        "Asha",
+                        "Rohan",
+                        "Meera",
+                        "Arjun",
+                        "Tara",
+                        "Ishaan",
+                        "Anaya",
+                        "Om",
+                        "Kiran",
+                        "Neha",
+                    ]
                 )
                 + " "
-                + rng.choice("Patil Joshi Rao Shah Kale Kulkarni Jadhav".split())
+                + rng.choice(
+                    ["Patil", "Joshi", "Rao", "Shah", "Kale", "Kulkarni", "Jadhav"]
+                )
             )
             age = f"-{(184 - n) * 4} hours"
             cur = db.execute(

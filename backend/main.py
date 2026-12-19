@@ -1,80 +1,200 @@
-import os
-from contextlib import asynccontextmanager
+import asyncio
+import secrets
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from fastapi import (
-    Depends,
-    FastAPI,
-    Header,
-    HTTPException,
-    Query,
-    Response,
-)
+from dotenv import load_dotenv
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi import Path as Param
 from fastapi.exceptions import RequestValidationError
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from fastapi.security import HTTPBearer
 from fastapi.staticfiles import StaticFiles
 
 from . import repository as repo
 from . import service as svc
+from .security import Security, settings
 from .seed import seed
+
+
+async def expire_sessions(auth):
+    while True:
+        await asyncio.sleep(30)
+        auth.prune()
 
 
 @asynccontextmanager
 async def lifespan(app):
+    load_dotenv(".env", interpolate=False)
+    origin, secret, hashes = settings()
     seed()
-    yield
+    repo.provision(hashes)
+    auth = app.state.auth = Security(origin, secret)
+    task = asyncio.create_task(expire_sessions(auth))
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+        auth.sessions.clear()
 
 
-app = FastAPI(title="JanSetu", lifespan=lifespan)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=list(filter(None, os.getenv("CORS_ORIGINS", "").split(","))),
-    allow_methods=["GET", "POST", "PATCH"],
-    allow_headers=["Authorization", "Idempotency-Key", "Content-Type"],
+app = FastAPI(
+    title="JanSetu",
+    lifespan=lifespan,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+    redirect_slashes=False,
 )
+
+
+def reject(status, detail, headers=None):
+    return JSONResponse({"detail": detail}, status, headers=headers)
+
+
+def guard(request, auth):
+    path = request.url.path
+    if path == "/api/health" and request.method == "GET":
+        return None
+    if request.headers.get("host", "").lower() != urlsplit(auth.origin).netloc.lower():
+        return reject(400, "Unexpected host")
+    if not path.startswith("/api/"):
+        return None
+    peer = request.client.host if request.client else "unknown"
+    # Keep sign-out available even when the normal API budget is exhausted.
+    is_logout = path == "/api/logout" and request.method == "POST"
+    delay = (
+        auth.throttle.retry_after("logout", peer, 30)
+        if is_logout
+        else auth.throttle.retry_after("api", peer, 120)
+    )
+    if not delay and path == "/api/login":
+        delay = auth.throttle.retry_after("login", peer, 5)
+    if delay:
+        return reject(
+            429, "Too many requests. Try again shortly.", {"Retry-After": str(delay)}
+        )
+    origin = request.headers.get("origin")
+    if origin is not None and origin != auth.origin:
+        return reject(403, "Unexpected origin")
+    if request.method not in ("GET", "HEAD"):
+        if (
+            origin != auth.origin
+            or request.headers.get("x-jansetu") != "1"
+            or request.headers.get("sec-fetch-site", "same-origin") != "same-origin"
+        ):
+            return reject(403, "Same-origin request required")
+        if (
+            request.headers.get("content-type", "").split(";")[0].strip().lower()
+            != "application/json"
+        ):
+            return reject(415, "Send a JSON request")
+        # Bound deserialization and password work even for malformed payloads.
+        size = request.headers.get("content-length", "")
+        if (
+            not size.isascii()
+            or not size.isdigit()
+            or len(size) > 5
+            or int(size) > 16384
+        ):
+            return reject(413, "Request too large or missing length")
+    return None
 
 
 @app.middleware("http")
 async def headers(request, call_next):
-    resp = await call_next(request)
-    resp.headers["Cache-Control"] = "no-store"
-    resp.headers["X-Content-Type-Options"] = "nosniff"
-    if request.url.path not in ["/docs", "/redoc"]:
-        resp.headers["Content-Security-Policy"] = (
-            "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'"
-        )
+    auth = request.app.state.auth
+    resp = guard(request, auth)
+    if resp is None:
+        resp = await call_next(request)
+    resp.headers.update(
+        {
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "X-Frame-Options": "DENY",
+            "Referrer-Policy": "no-referrer",
+            "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+            "Cross-Origin-Resource-Policy": "same-origin",
+            "Content-Security-Policy": (
+                "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+            ),
+        }
+    )
+    if auth.secure:
+        resp.headers["Strict-Transport-Security"] = "max-age=31536000"
     return resp
 
 
 @app.exception_handler(RequestValidationError)
 async def invalid(req, error):
+    if req.url.path == "/api/login":
+        return reject(401, "Invalid credentials")
     e = error.errors()[0]
-    return JSONResponse({"detail": f"{e['loc'][-1]} — {e['msg']}"}, 400)
+    # Avoid reflecting supplied field names, passwords, raw values or request bodies.
+    field = next(
+        (
+            v
+            for v in e["loc"]
+            if v in svc.Ticket.model_fields or v in svc.Update.model_fields
+        ),
+        "Request",
+    )
+    msg = e["msg"] if field != "Request" else "Check the fields and try again"
+    return reject(400, f"{field} — {msg}")
 
 
-def current(auth=Depends(HTTPBearer(auto_error=False))):
-    if not auth:
-        raise HTTPException(401, "Sign in required")
-    return svc.authenticate(auth.credentials)
+def current(request: Request):
+    auth = request.app.state.auth
+    record = auth.lookup(request.cookies.get(auth.cookie))
+    if not record:
+        raise HTTPException(401, "Sign in again to continue")
+    sid, session = record
+    user = repo.user(session.username)
+    if (
+        not user
+        or not user["password_hash"]
+        or user["id"] != session.uid
+        or user["role"] != session.role
+    ):
+        auth.revoke(sid)
+        raise HTTPException(401, "Account changed. Sign in again.")
+    if request.method not in ("GET", "HEAD"):
+        token = request.headers.get("x-csrf-token", "")
+        if not token.isascii() or not secrets.compare_digest(token, session.csrf):
+            raise HTTPException(403, "Session changed. Refresh and try again.")
+    request.state.sid = sid
+    return session
 
 
 def writer(user=Depends(current)):
-    if user["role"] != "Coordinator":
+    if user.role != "Coordinator":
         raise HTTPException(403, "Coordinator access required")
-    return user["id"]
+    return user.uid
 
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "demo": svc.DEMO}
+    return {"ok": True}
 
 
 @app.post("/api/login")
-def login(body: svc.Login):
-    return svc.login(body)
+def login(body: svc.Login, request: Request, response: Response):
+    auth = request.app.state.auth
+    return auth.login(body, response, request.cookies.get(auth.cookie))
+
+
+@app.get("/api/session")
+def session(user=Depends(current)):
+    return user.public()
+
+
+@app.post("/api/logout")
+def logout(request: Request, response: Response, user=Depends(current)):
+    request.app.state.auth.logout(request.state.sid, response)
+    return {"ok": True}
 
 
 @app.get("/api/constituency")
@@ -96,7 +216,11 @@ def search(
     size: int = Query(10, ge=1, le=100),
     user=Depends(current),
 ):
-    return repo.search(q.strip(), ward, status, page, size)
+    result = repo.search(q.strip(), ward, status, page, size)
+    if user.role == "Viewer":
+        for item in result["items"]:
+            item.pop("notes", None)
+    return result
 
 
 @app.post("/api/grievances", status_code=201)

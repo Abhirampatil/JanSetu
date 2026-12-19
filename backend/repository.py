@@ -1,12 +1,19 @@
 import os
+import re
 import sqlite3
 from contextlib import contextmanager
+
+
+def safe_notes(notes):
+    # Also redact phone-like digit strings in unstructured notes.
+    return re.sub(r"(?:\d[ .()-]*){9,}\d", "[number removed]", notes)
 
 
 @contextmanager
 def connect(write=False):
     db = sqlite3.connect(os.getenv("DB_PATH", "jansetu.db"), timeout=8)
     db.row_factory = sqlite3.Row
+    db.create_function("safe_notes", 1, safe_notes)
     db.execute("PRAGMA foreign_keys=ON")
     try:
         with db:
@@ -34,6 +41,14 @@ def profile():
         }
 
 
+def provision(hashes):
+    with connect(True) as db:
+        db.executemany(
+            "UPDATE users SET password_hash=? WHERE username=?",
+            [(value, name) for name, value in hashes.items()],
+        )
+
+
 def user(username):
     with connect() as db:
         return db.execute(
@@ -50,7 +65,7 @@ def stats():
         )
 
 
-fields = "g.id,citizen,mobile,ward_id,w.name ward,category,sentiment,notes,status,created,version"
+fields = "g.id,citizen,'******' || substr(mobile,-4) AS mobile,ward_id,w.name ward,category,sentiment,safe_notes(notes) AS notes,status,created,version"
 source = " FROM grievances g JOIN wards w ON w.id=g.ward_id "
 
 
