@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: jansetu-shivajinagar
+    name: jansetu
     runtime: docker
     plan: free
     healthCheckPath: /api/health
