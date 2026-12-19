@@ -3,7 +3,8 @@
 }
 :root {
   font:
-    14px/1.45 "Inter Variable", system-ui,
+    14px/1.45 "Inter Variable",
+    system-ui,
     sans-serif;
   color: #19223c;
   background: #f5f6fa;

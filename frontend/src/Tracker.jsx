@@ -269,7 +269,7 @@ function History({ row, close }) {
   );
 }
 export default function Tracker() {
-  const { initialWard, write, refresh, revision } = useApp();
+  const { initialWard, write, refresh, setWard } = useApp();
   const [filters, set] = useState({
     q: "",
     ward: initialWard,
@@ -285,7 +285,10 @@ export default function Tracker() {
     Object.entries(filters).filter(([k, v]) => v !== ""),
   );
   const { data, error: failure } = useData("grievances?" + params, q ? 240 : 0);
-  const filter = (f) => set({ ...filters, page: 1, ...f });
+  const filter = (f) => {
+    if ("ward" in f) setWard(f.ward);
+    set({ ...filters, page: 1, ...f });
+  };
   useEffect(() => {
     if (data && !data.items.length && page > 1) filter({ page: page - 1 });
   }, [data]);

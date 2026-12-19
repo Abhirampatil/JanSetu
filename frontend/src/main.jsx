@@ -35,7 +35,15 @@ function Workspace({ session, demo, logout, refresh }) {
   const parent = React.useContext(Context);
   return (
     <Context.Provider
-      value={{ ...parent, profile, write, demo, go, initialWard }}
+      value={{
+        ...parent,
+        profile,
+        write,
+        demo,
+        go,
+        initialWard,
+        setWard: ward,
+      }}
     >
       <header>
         <div className="wrap">
@@ -193,4 +201,9 @@ function App() {
     </article>
   );
 }
-createRoot(document.getElementById("root")).render(<App />);
+// Load the local typeface before measuring the initial responsive layout.
+const mount = () => createRoot(document.getElementById("root")).render(<App />);
+Promise.race([
+  document.fonts.load('14px "Inter Variable"'),
+  new Promise((resolve) => setTimeout(resolve, 500)),
+]).then(mount, mount);
