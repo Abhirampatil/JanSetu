@@ -1,7 +1,12 @@
 .env
+.env.*
+!.env.example
 .venv/
 __pycache__/
 *.db*
+*.sqlite*
+*.pem
+*.key
 node_modules/
 dist/
 .ruff_cache/
