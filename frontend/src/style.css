@@ -879,3 +879,31 @@ fieldset select {
 .theme-toggle {
   white-space: nowrap;
 }
+
+.password-field {
+  position: relative;
+  min-width: 0;
+  margin-bottom: 9px;
+}
+
+.auth-body .password-field input {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding-right: 48px;
+}
+
+.login .password-field button {
+  position: absolute;
+  inset: 1px 1px 1px auto;
+  width: 42px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.login .password-field button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
+}
