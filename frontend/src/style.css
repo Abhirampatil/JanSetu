@@ -862,8 +862,9 @@ fieldset select {
   background: conic-gradient(#149a7c var(--rate), #34394c 0);
 }
 
-[data-theme="dark"] .ring::before {
+[data-theme="dark"] .ring strong {
   background: #1b2031;
+  color: #f1f5f9;
 }
 
 [data-theme="dark"] .auth-page {
