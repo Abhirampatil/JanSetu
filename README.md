@@ -1,8 +1,12 @@
-# JanSetu ·
+# JanSetu
 
 [![API and container checks](https://github.com/Abhirampatil/JanSetu/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/Abhirampatil/JanSetu/actions/workflows/check.yml)
 
 JanSetu helps a constituency office answer two questions. **Which wards have the largest backlog? What happened to a particular grievance?** Select a ward to see its cases, record a field report, then follow the case from intake to resolution.
+
+**[🚀 Live Demo](https://jansetu-atkx.onrender.com/)**
+
+> Access is restricted to authorized users. Demo credentials are provided privately to evaluators.
 
 [Run locally](#quick-start-with-docker) · [Try the demo](#try-the-workflow) · [Architecture](#architecture) · [API](#api-reference) · [Tests](#verification) · [Security](SECURITY.md)
 
