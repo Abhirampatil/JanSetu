@@ -42,11 +42,5 @@ jobs:
 
       - name: Run browser journeys on an isolated database
         run: python tests/browser.py
-        run: |
-          npm --prefix frontend ci
-          npm --prefix frontend run build
-          python -m pip install playwright
-          python -m playwright install --with-deps chromium
-          python tests/browser.py
       - if: always()
         run: docker compose down -v
