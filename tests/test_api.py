@@ -8,10 +8,10 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from . import repository as repo
-from .configure import generate, hasher
-from .main import app, seed
-from .security import Throttle, settings
+from backend import repository as repo
+from backend.configure import generate, hasher
+from backend.main import app, seed
+from backend.security import Throttle, settings
 
 
 class Api(unittest.TestCase):

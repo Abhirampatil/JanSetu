@@ -121,13 +121,15 @@ A new intake returns 201. Reads, updates and replays return 200. Other responses
 From the repository root with your Python environment active, run
 
 ```bash
-python -m unittest -v backend.test_api
-python -m pip install playwright
+npm --prefix frontend ci
+npm --prefix frontend run build
+python -m pip install "playwright>=1.45,<2"
 python -m playwright install chromium
+python -m unittest discover -v -s tests -t .
 python tests/browser.py
 ```
 
-The 20 backend tests use temporary databases. The optional browser tests need OpenSSL and a built frontend. They start their own isolated servers with generated passwords and use mobile HTTP and desktop HTTPS, including a disposable self-signed certificate. Set `CHROMIUM` to an installed Chromium executable if needed. GitHub Actions includes Compose startup, API tests inside the image and separate browser tests.
+The automated test suite includes 15 backend unit tests, 20 API integration tests and 11 React component and UI tests. Playwright also verifies complete mobile and desktop workflows using isolated databases. GitHub Actions runs these checks alongside Docker build and application health verification.
 
 ## Hosting and security
 
